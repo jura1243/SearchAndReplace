@@ -1,0 +1,75 @@
+.Language=English,English
+.PluginContents=Search and replace in files
+
+@Contents
+$ #Search and replace in files#
+    The plugin searches for text in files and replaces it with another.
+It processes the selected files of the active panel; if nothing is
+selected, only the file under the cursor is processed. Selected
+directories (or the directory under the cursor) are traversed
+recursively when the "Subdirectories" checkbox is on.
+    Plugin version: 1.1.
+
+#Dialog#
+    #Search for#           text to search for (must not be empty)
+    #Replace with#         replacement text; may be empty — then the
+                           matches are removed
+    #Case insensitive#     ignore letter case (Latin, Cyrillic
+                           including yo/Yo, Latin-1)
+    #Regular expression#   search by regex (details below)
+    #Backup copy .bak#     save the original file as name.bak before
+                           replacing; if such a copy already exists,
+                           the file is skipped with an error
+    #Subdirectories#       traverse selected directories recursively
+                           (on by default); when off, directories are
+                           skipped
+
+    #All# matches in each file are replaced. A file is rewritten only
+if its content actually changed.
+
+#Encodings#
+    #UTF-8# files are fully supported: plain text and regex,
+case-insensitive matching for Latin and Cyrillic.
+    Files in other encodings (CP1251, KOI8-R, etc.) are processed
+byte-wise: only #ASCII text# search and replace without regex is
+available; case ignoring works for Latin letters only. If the search
+or replacement contains non-ASCII characters, such a file is skipped
+with a "not UTF-8" error.
+
+#Regex#
+    With the "Regular expression" checkbox the "Search for" field is a
+regular expression (ECMAScript syntax), and the "Replace with" field
+supports substitutions: #$1#, #$2# — capture groups, #$&# — whole match.
+Without the checkbox both fields are plain text; $ and \ are not special.
+
+    A std::wregex limitation: the #\w#, #\d#, #\b# classes work with
+ASCII; for Cyrillic specify ranges explicitly: #[а-яА-ЯёЁ]#.
+    The "Case insensitive" checkbox folds Latin and Cyrillic case
+regardless of the locale.
+
+    Examples (regex):
+    #\d+# → #N#              abc123def45 → abcNdefN
+    #(foo) (bar)# → #$2-$1#  foo bar → bar-foo
+    #\s+# → #_#              my file → my_file
+
+#How to use#
+    1. Select files in the panel (or place the cursor on a file).
+    2. Press #F11# and choose "Search and replace...".
+    3. Enter the search and replacement text, set the checkboxes.
+    4. The "Preview" button shows the match count for each file without
+       writing; close it to return to the dialog.
+    5. Press "Replace" (Enter). Esc cancels.
+
+    The fields and checkboxes are remembered between runs; the fields
+have a history (Up/Down arrows).
+
+#Notes#
+    - A file is read into memory whole; the size limit is 64 MiB,
+      larger files are skipped with an error.
+    - An existing .bak copy is never overwritten: the file is skipped
+      with an error, the original file is not changed.
+    - ".." and "." are skipped. Directory symlinks are not traversed
+      (cycle protection); broken symlinks and devices are skipped.
+    - The plugin works only with a file panel.
+    - After the work the panel is updated and a summary is shown:
+      files changed, replacements made, files without matches, errors.
