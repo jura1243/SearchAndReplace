@@ -39,15 +39,26 @@ before writing.
 
 ## Encodings
 
+| Codepage | Plain text | Case insensitive | Regex |
+|---|---|---|---|
+| UTF-8 | yes | Latin, all Cyrillic (U+0400–U+052F), Latin-1 | yes |
+| CP1251 | yes, incl. Cyrillic | Latin + Russian А-Я, Ё/ё | no |
+| CP866 | yes, incl. Cyrillic | Latin + Russian А-Я, Ё/ё | no |
+| KOI8-R | yes, incl. Cyrillic | Latin + Russian А-Я, Ё/ё | no |
+
 - **UTF-8** — fully supported: plain text and regex, case-insensitive
-  matching for Latin and all Cyrillic.
+  matching for Latin and all Cyrillic (Russian, Ukrainian, Belarusian,
+  Serbian letters).
 - **Other encodings** — byte-wise processing without regex. Cyrillic is
   supported in **CP1251**, **CP866** and **KOI8-R**: the search and
-  replacement are encoded into the file's codepage, and "Case insensitive"
-  folds both Latin and Cyrillic case (including `ё`/`Ё`). The codepage is
+  replacement are encoded into the file's codepage. The codepage is
   detected by the first match: CP1251 → CP866 → KOI8-R. Characters missing
-  from all of these codepages are not found. Regex is unavailable for
-  non-UTF-8 files (the file is skipped with a "not UTF-8" error).
+  from all of these codepages are not found.
+- In byte-wise mode "Case insensitive" folds Latin and **Russian** letters
+  (А-Я, Ё/ё) according to each codepage's layout. Other Cyrillic letters
+  (e.g. Ukrainian `і`, `є`, `ї` in CP1251) are matched case-sensitively.
+- Regex is unavailable for non-UTF-8 files (the file is skipped with a
+  "not UTF-8" error).
 
 ## Regex
 
@@ -205,6 +216,14 @@ The `.bak` copy is created with `CREATE_NEW` — an existing file is never
 overwritten.
 
 UTF-8 is decoded via `MultiByteToWideChar` with `MB_ERR_INVALID_CHARS`;
-invalid UTF-8 switches the file into byte-wise mode. Case ignoring is
-implemented with custom `std::regex_traits` (`translate_nocase`):
-the stock `std::wregex` `icase` does not fold Cyrillic even under C.UTF-8.
+invalid UTF-8 switches the file into byte-wise mode. Case ignoring in
+UTF-8 is implemented with custom `std::regex_traits` (`translate_nocase`,
+`FoldChar` covering all Cyrillic U+0400–U+052F): the stock `std::wregex`
+`icase` does not fold Cyrillic even under C.UTF-8.
+
+In byte-wise mode the search/replacement strings are encoded into
+CP1251/CP866/KOI8-R via `WideCharToMultiByte` (wine tables in WinPort)
+with a round-trip check (`EncodeToCodepage`); the first codepage that
+produces matches wins. Byte folding (`FoldByteCp`) follows each codepage's
+layout, including CP866 where Р-Я (`90-9F`) fold to р-я (`E0-EF`) across
+the box-drawing range.

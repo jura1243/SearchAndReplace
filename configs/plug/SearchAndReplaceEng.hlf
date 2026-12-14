@@ -29,14 +29,18 @@ if its content actually changed.
 
 #Encodings#
     #UTF-8# files are fully supported: plain text and regex,
-case-insensitive matching for Latin and all Cyrillic.
+case-insensitive matching for Latin and all Cyrillic (Russian,
+Ukrainian, Belarusian, Serbian letters).
     Files in other encodings are processed byte-wise, without regex.
 Cyrillic is supported in #CP1251#, #CP866# and #KOI8-R#: the search and
-replacement are encoded into the file's codepage, and "Case insensitive"
-folds both Latin and Cyrillic case (including yo/Yo). The codepage is
+replacement are encoded into the file's codepage. The codepage is
 detected by the first match: CP1251, then CP866, then KOI8-R. Characters
-missing from all of these codepages are not found. Regex is unavailable
-for non-UTF-8 files (the file is skipped with a "not UTF-8" error).
+missing from all of these codepages are not found.
+    In byte-wise mode "Case insensitive" folds Latin and #Russian#
+letters (А-Я, Ё/ё) according to each codepage's layout; other Cyrillic
+letters (e.g. Ukrainian і, є, ї in CP1251) are matched case-sensitively.
+Regex is unavailable for non-UTF-8 files (the file is skipped with a
+"not UTF-8" error).
 
 #Regex#
     With the "Regular expression" checkbox the "Search for" field is a
