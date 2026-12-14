@@ -2,7 +2,7 @@
 
 *Русская версия: [README.md](README.md)*
 
-**Version:** 1.1
+**Version:** 1.2
 
 Search for text in files and replace it with another: plain text or regular
 expressions, case-insensitive matching, `.bak` backups, match-count preview

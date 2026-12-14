@@ -27,7 +27,7 @@
 #define INI_LOCATION InMyConfig("plugins/searchandreplace/config.ini")
 #define INI_SECTION  "Settings"
 
-#define SEARCHANDREPLACE_VERSION L"1.1"
+#define SEARCHANDREPLACE_VERSION L"1.2"
 
 static const DWORD64 MAX_FILE_SIZE = 64 * 1024 * 1024;
 
@@ -603,14 +603,19 @@ static void ReplaceFiles()
 			ShowMessage(FMSG_WARNING, {GetMsg(MBadRegex)});
 			return;
 		}
+		// список пересчитывается после диалога: галочка "Подкаталоги"
+		// могла измениться, и просмотр должен видеть актуальный список
+		files = CollectFiles(opt.subdirs);
 		if (action == AskPreview) {
-			ShowPreview(files, search, replace, opt);
+			if (files.empty())
+				ShowMessage(FMSG_WARNING, {GetMsg(MNoFile), GetMsg(MNoFileHint)});
+			else
+				ShowPreview(files, search, replace, opt);
 			continue;
 		}
 		break; // AskReplace
 	}
 
-	files = CollectFiles(opt.subdirs);
 	if (files.empty()) {
 		ShowMessage(FMSG_WARNING, {GetMsg(MNoFile), GetMsg(MNoFileHint)});
 		return;
