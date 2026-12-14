@@ -26,7 +26,7 @@
 "no matches"
 "error"
 "file read"
-"not UTF-8 (ASCII only, no regex)"
+"not UTF-8 (regex unavailable)"
 "file larger than 64 MiB"
 "file write"
 ".bak already exists"

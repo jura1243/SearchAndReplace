@@ -2,7 +2,7 @@
 
 *Русская версия: [README.md](README.md)*
 
-**Version:** 1.2
+**Version:** 1.3
 
 Search for text in files and replace it with another: plain text or regular
 expressions, case-insensitive matching, `.bak` backups, match-count preview
@@ -19,8 +19,9 @@ before writing.
 - **All matches** in each file are replaced; a file is rewritten only if its
   content actually changed
 - Dialog checkboxes:
-  - **Case insensitive** — Latin, Cyrillic (including `ё`/`Ё`), Latin-1;
-    works regardless of the locale
+  - **Case insensitive** — Latin, all Cyrillic (including `ё`/`Ё`,
+    Ukrainian/Belarusian/Serbian letters), Latin-1; works regardless of
+    the locale, in UTF-8 and in CP1251/CP866/KOI8-R
   - **Regular expression** — regex search (ECMAScript); the replacement
     supports `$1`, `$2` (capture groups) and `$&` (whole match)
   - **Backup copy .bak** — the original file is saved as `name.bak` before
@@ -39,11 +40,14 @@ before writing.
 ## Encodings
 
 - **UTF-8** — fully supported: plain text and regex, case-insensitive
-  matching for Latin and Cyrillic.
-- **Other encodings** (CP1251, KOI8-R, etc.) — byte-wise processing:
-  only **ASCII text** search and replace without regex; case ignoring works
-  for Latin letters only. If the search or replacement contains non-ASCII
-  characters, the file is skipped with a "not UTF-8" error.
+  matching for Latin and all Cyrillic.
+- **Other encodings** — byte-wise processing without regex. Cyrillic is
+  supported in **CP1251**, **CP866** and **KOI8-R**: the search and
+  replacement are encoded into the file's codepage, and "Case insensitive"
+  folds both Latin and Cyrillic case (including `ё`/`Ё`). The codepage is
+  detected by the first match: CP1251 → CP866 → KOI8-R. Characters missing
+  from all of these codepages are not found. Regex is unavailable for
+  non-UTF-8 files (the file is skipped with a "not UTF-8" error).
 
 ## Regex
 
@@ -170,7 +174,8 @@ far2l -set:System.PersonalPluginsPath=$HOME/.config/far2l/Plugins
 - The plugin works only with a file panel (not a plugin panel, not the tree).
 - A file is read into memory whole; the size limit is **64 MiB**, larger
   files are skipped with an error.
-- Non-UTF-8 files: ASCII text only, no regex (see "Encodings").
+- Non-UTF-8 files: text without regex; Cyrillic — CP1251/CP866/KOI8-R
+  (see "Encodings").
 - An existing `.bak` copy is never overwritten — the file is skipped with an error.
 - Directory symlinks are not traversed (cycle protection); broken symlinks
   and devices are skipped.

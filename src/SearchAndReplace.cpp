@@ -6,7 +6,8 @@
 	файл под курсором. Выделенные каталоги (или каталог под курсором)
 	обходятся рекурсивно, если включена галочка "Подкаталоги" (по умолчанию).
 	Файлы в UTF-8: обычный текст и regex (ECMAScript), игнорирование регистра
-	для латиницы и кириллицы. Прочие кодировки: только ASCII-текст без regex.
+	для латиницы и кириллицы. Прочие кодировки: текст (включая кириллицу
+	CP1251/CP866/KOI8-R) без regex.
 	Опция "Резервная копия .bak" сохраняет исходный файл перед заменой.
 	Кнопка "Просмотр" показывает число совпадений в каждом файле без записи.
 */
@@ -27,7 +28,7 @@
 #define INI_LOCATION InMyConfig("plugins/searchandreplace/config.ini")
 #define INI_SECTION  "Settings"
 
-#define SEARCHANDREPLACE_VERSION L"1.2"
+#define SEARCHANDREPLACE_VERSION L"1.3"
 
 static const DWORD64 MAX_FILE_SIZE = 64 * 1024 * 1024;
 
@@ -88,16 +89,25 @@ static void ShowMessage(DWORD flags, const std::vector<std::wstring> &lines)
 }
 
 // Регистр складывается детерминированно, без зависимости от локали:
-// латиница, кириллица (включая ё/Ё), Latin-1. Штатный icase std::wregex
-// кириллицу не складывает даже под C.UTF-8, поэтому свои traits.
+// латиница, вся кириллица (включая ё/Ё, украинские/белорусские/сербские),
+// Latin-1. Штатный icase std::wregex кириллицу не складывает даже под
+// C.UTF-8, поэтому свои traits.
 static wchar_t FoldChar(wchar_t c)
 {
 	if (c >= L'A' && c <= L'Z')
 		return c + (L'a' - L'A');
+	if (c >= 0x0400 && c <= 0x040F) // Ѐ..Џ (Ё, Є, І, Ї, Ў, Ђ..)
+		return c + 0x50;
 	if (c >= 0x0410 && c <= 0x042F) // А-Я
 		return c + 0x20;
-	if (c == 0x0401) // Ё
-		return 0x0451;
+	if (c >= 0x0460 && c <= 0x0481 && !(c & 1)) // исторические пары
+		return c + 1;
+	if (c >= 0x048A && c <= 0x04BF && !(c & 1)) // Ғ/ғ, Җ/җ, Ҡ/ҡ..
+		return c + 1;
+	if (c == 0x04C0) // Ӏ → ӏ
+		return 0x04CF;
+	if (c >= 0x04C1 && c <= 0x052F && !(c & 1)) // Ӂ..Ӿ, Ӱ..ԯ (включая Ԁ..ԯ)
+		return c + 1;
 	if (c >= 0x00C0 && c <= 0x00DE && c != 0x00D7) // À-Þ кроме ×
 		return c + 0x20;
 	return c;
@@ -164,18 +174,18 @@ static std::wstring SpliceLiteral(const std::wstring &s, const SearchRegex &re, 
 	return out;
 }
 
-static bool DecodeUtf8(const std::string &bytes, std::wstring &out)
+static bool DecodeBytes(const std::string &bytes, UINT cp, std::wstring &out)
 {
 	out.clear();
 	if (bytes.empty())
 		return true;
 	const int len = (int)bytes.size();
 	SetLastError(0);
-	const int wlen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(), len, nullptr, 0);
+	const int wlen = MultiByteToWideChar(cp, MB_ERR_INVALID_CHARS, bytes.data(), len, nullptr, 0);
 	if (wlen <= 0)
 		return false;
 	out.resize(wlen);
-	const int got = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(), len, &out[0], wlen);
+	const int got = MultiByteToWideChar(cp, MB_ERR_INVALID_CHARS, bytes.data(), len, &out[0], wlen);
 	if (got <= 0 || GetLastError() == ERROR_NO_UNICODE_TRANSLATION) {
 		out.clear();
 		return false;
@@ -193,6 +203,27 @@ static std::string EncodeUtf8(const std::wstring &s)
 	std::string out(blen, '\0');
 	WideCharToMultiByte(CP_UTF8, 0, s.data(), len, &out[0], blen, nullptr, nullptr);
 	return out;
+}
+
+// Кодирование строки в однобайтовую кодировку; false, если какой-то символ
+// в ней не представляется (проверка обратным декодированием).
+static bool EncodeToCodepage(const std::wstring &s, UINT cp, std::string &out)
+{
+	out.clear();
+	if (s.empty())
+		return true;
+	const int len = (int)s.size();
+	const int blen = WideCharToMultiByte(cp, 0, s.data(), len, nullptr, 0, nullptr, nullptr);
+	if (blen <= 0)
+		return false;
+	out.resize(blen);
+	WideCharToMultiByte(cp, 0, s.data(), len, &out[0], blen, nullptr, nullptr);
+	std::wstring back;
+	if (!DecodeBytes(out, cp, back) || back != s) {
+		out.clear();
+		return false;
+	}
+	return true;
 }
 
 enum FileStatus { StOk, StRead, StUtf8, StLarge, StWrite, StBackup };
@@ -260,40 +291,50 @@ static bool WriteWholeFile(const std::wstring &path, const std::string &bytes, b
 	return ok;
 }
 
-static bool IsAscii(const std::wstring &s)
+// Фолдинг регистра в однобайтовых кириллических кодировках:
+// CP1251 (А-Я C0-DF, Ё A8), CP866 (А-Я 80-9F, Ё F0),
+// KOI8-R (А-Я E0-FF, Ё A3; регистр отличается битом 0x20 наоборот).
+static unsigned char FoldByteCp(unsigned char c, UINT cp)
 {
-	for (wchar_t c : s)
-		if (c >= 0x80)
-			return false;
-	return true;
+	if (c >= 'A' && c <= 'Z')
+		return c + ('a' - 'A');
+	switch (cp) {
+		case 1251:
+			if (c >= 0xC0 && c <= 0xDF)
+				return c + 0x20;
+			if (c == 0xA8)
+				return 0xB8;
+			break;
+		case 866:
+			if (c >= 0x80 && c <= 0x8F) // А-П → а-п
+				return c + 0x20;
+			if (c >= 0x90 && c <= 0x9F) // Р-Я → р-я (E0-EF, через псевдографику)
+				return c + 0x50;
+			if (c == 0xF0)
+				return 0xF1;
+			break;
+		case 20866:
+			if (c >= 0xE0 && c <= 0xFF)
+				return c - 0x20;
+			if (c == 0xA3)
+				return 0xB3;
+			break;
+	}
+	return c;
 }
 
-static std::string NarrowAscii(const std::wstring &s)
-{
-	std::string out;
-	out.reserve(s.size());
-	for (wchar_t c : s)
-		out += (char)c;
-	return out;
-}
-
-static char FoldByte(char c)
-{
-	return (c >= 'A' && c <= 'Z') ? (char)(c + ('a' - 'A')) : c;
-}
-
-// Побайтовая замена для файлов не в UTF-8; поиск и замена только ASCII,
-// игнорирование регистра складывает только латинские буквы.
+// Побайтовая замена для файлов не в UTF-8; поиск и замена кодируются
+// в кодировку файла, регистр складывается по правилам этой кодировки.
 static std::string ReplaceBytes(const std::string &data, const std::string &search,
-	const std::string &repl, bool icase, int &matches)
+	const std::string &repl, bool icase, UINT cp, int &matches)
 {
 	matches = 0;
 	std::string haystack = data, needle = search;
 	if (icase) {
 		for (char &c : haystack)
-			c = FoldByte(c);
+			c = (char)FoldByteCp((unsigned char)c, cp);
 		for (char &c : needle)
-			c = FoldByte(c);
+			c = (char)FoldByteCp((unsigned char)c, cp);
 	}
 	std::string out;
 	size_t pos = 0;
@@ -327,7 +368,7 @@ static FileStatus ProcessFile(const std::wstring &path, const std::wstring &sear
 
 	std::wstring wide;
 	std::string newbytes;
-	if (DecodeUtf8(bytes, wide)) {
+	if (DecodeBytes(bytes, CP_UTF8, wide)) {
 		const std::wstring pattern = opt.regex ? search : EscapeLiteral(search);
 		SearchRegex re(pattern, RegexFlags(opt.icase));
 		matches = CountMatches(wide, re);
@@ -340,10 +381,26 @@ static FileStatus ProcessFile(const std::wstring &path, const std::wstring &sear
 			return StOk;
 		newbytes = EncodeUtf8(newwide);
 	} else {
-		if (opt.regex || !IsAscii(search) || !IsAscii(replace))
+		if (opt.regex)
 			return StUtf8;
-		newbytes = ReplaceBytes(bytes, NarrowAscii(search), NarrowAscii(replace), opt.icase, matches);
-		if (matches == 0 || newbytes == bytes)
+		// кодировка файла неизвестна: пробуем кириллические однобайтовые
+		// кодировки по убыванию распространённости, первая с совпадениями выигрывает
+		static const UINT cps[] = {1251, 866, 20866};
+		bool found = false;
+		for (UINT cp : cps) {
+			std::string needle, replbytes;
+			if (!EncodeToCodepage(search, cp, needle) || !EncodeToCodepage(replace, cp, replbytes))
+				continue;
+			int m = 0;
+			std::string nb = ReplaceBytes(bytes, needle, replbytes, opt.icase, cp, m);
+			if (m > 0) {
+				matches = m;
+				newbytes = nb;
+				found = true;
+				break;
+			}
+		}
+		if (!found || newbytes == bytes)
 			return StOk;
 	}
 
